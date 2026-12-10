@@ -24,10 +24,17 @@
 ## ⚡ Quick Start (30 Seconds)
 
 ### 🤖 1-Line AI Setup (Cursor, Claude Code, Antigravity, Windsurf, VS Code)
-Run once (or ask your AI agent to run it), then use `@hexora` or `/hexora` in any prompt:
+Run once (or ask your AI agent to run it), then open a new chat and use `@hexora` or `/hexora`:
 ```bash
 npx -y khoadev-vn/Hexora setup all
 ```
+
+### 💬 Everyday AI Prompts (Zero Jargon)
+Once installed, just paste any of these into your AI chat:
+- **Full Audit & Auto-Fix:** `"Use @hexora to audit the entire project (including cross-file flows & secrets) and fix critical issues."`
+- **Pre-Commit Check:** `"Use @hexora to scan my git diff changes and check for leaked keys before I commit."`
+- **Git History Secret Hunt:** `"Use @hexora to check recent git commit history for accidentally committed API keys."`
+- **Live Website Check:** `"Use @hexora to check security headers and exposed sensitive paths on https://your-domain.com."`
 
 Whether you clone the source code from GitHub, install globally, or run instantly with 1 command without installing anything, getting started with Hexora takes under 30 seconds!
 
