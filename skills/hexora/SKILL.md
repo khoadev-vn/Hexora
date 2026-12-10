@@ -48,6 +48,21 @@ When running in an MCP-compatible IDE or Agent environment (Google Antigravity, 
 | `audit_search_knowledge` | Search learned threat reports and known exploit techniques | `query` |
 | `audit_get_threat_intel_stats` | Inspect knowledge base metrics and cataloged attack variants | *(none)* |
 | `audit_export_skill` | Export Hexora skill and rules to Antigravity, Cursor, Claude, Windsurf | `platform`, `workspaceDir` |
+| `audit_cross_file_taint` | Inter-procedural Cross-File AST Taint Tracking (`ts.createProgram`) across imports | `targetPath` |
+| `audit_ast_taint_scan` | Intra-file TS/JS AST Dataflow Taint Analysis (`Source -> Sanitizer -> Sink`) | `targetPath`, `code` |
+| `audit_deep_repo_audit` | All-in-one suite: Cross-File Taint + AST Taint + SAST + Secrets + IaC + SARIF | `targetPath` |
+| `audit_git_diff` | Fast pre-commit security gate on `git diff` changed/staged files | `targetPath`, `mode` |
+| `audit_scan_git_history` | Scan recent `git log` commits for historical leaked secrets | `targetPath`, `maxCommits` |
+| `audit_scan_secrets` | Shannon-entropy & signature secret scanner (AWS, GitHub, OpenAI, Stripe, PEM) | `targetPath` |
+| `audit_scan_iac` | Scan Dockerfile, GitHub Actions, and Kubernetes manifests | `targetPath` |
+| `audit_live_http_headers` | Non-destructive live HTTP header audit (`CSP`, `HSTS`, `CORS`, `Cookies`) | `url` |
+| `audit_probe_exposed_paths` | Check exposed `/.env`, `/.git/HEAD`, `/swagger.json`, `/actuator/env` | `baseUrl` |
+| `audit_check_osv_live` | Query live OSV.dev CVE database for `package.json` / `requirements.txt` | `targetPath` |
+| `audit_map_attack_surface` | Map API routes, auth boundaries, SQL/Exec/SSRF/Web3/LLM sinks | `targetPath` |
+| `audit_search_taxonomy` | Query 10,000 indexed defensive security skills across 10 domains & 20 stacks | `query`, `domain`, `stack` |
+| `audit_get_matrix_stats` | Return statistics on the 10,000-skill security matrix | *(none)* |
+| `audit_export_sarif` | Export SARIF 2.1.0 report for GitHub Code Scanning | `targetPath`, `outputFile` |
+| `audit_generate_security_policy` | Generate `SECURITY.md`, Cloudflare `_headers`, and CI workflow | `projectName` |
 
 ---
 

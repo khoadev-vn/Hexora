@@ -9,7 +9,7 @@
 [![GitHub Stars](https://img.shields.io/github/stars/khoadev-vn/Hexora?style=for-the-badge&color=FFD700&logo=github)](https://github.com/khoadev-vn/Hexora/stargazers)
 [![License: Non-Commercial](https://img.shields.io/badge/License-Non--Commercial-FF5555.svg?style=for-the-badge)](LICENSE)
 [![Dual-Agent Verification](https://img.shields.io/badge/False%20Positives-0%25%20Verified-00F0FF.svg?style=for-the-badge)](#-dual-agent-adversarial-verification)
-[![AI-Native: MCP](https://img.shields.io/badge/MCP%20Server-14%20Tools%20Ready-8A2BE2.svg?style=for-the-badge&logo=anthropic)](https://modelcontextprotocol.io/)
+[![AI-Native: MCP](https://img.shields.io/badge/MCP%20Server-29%20Tools%20Ready-8A2BE2.svg?style=for-the-badge&logo=anthropic)](https://modelcontextprotocol.io/)
 [![Zero-Config](https://img.shields.io/badge/Zero--Config-Interactive%20TUI-brightgreen.svg?style=for-the-badge)](#-super-easy-quick-start)
 
 **Zero-Friction SAST • Dual-Agent Adversarial Verification • Dynamic PoC & Minimal Patches • Real-Time Watcher • AI Agent MCP**  
@@ -22,6 +22,12 @@
 </div>
 
 ## ⚡ Quick Start (30 Seconds)
+
+### 🤖 1-Line AI Setup (Cursor, Claude Code, Antigravity, Windsurf, VS Code)
+Run once (or ask your AI agent to run it), then use `@hexora` or `/hexora` in any prompt:
+```bash
+npx -y khoadev-vn/Hexora setup all
+```
 
 Whether you clone the source code from GitHub, install globally, or run instantly with 1 command without installing anything, getting started with Hexora takes under 30 seconds!
 
