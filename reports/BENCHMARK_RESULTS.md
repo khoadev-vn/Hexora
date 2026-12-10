@@ -1,8 +1,8 @@
 # 🏆 GLOBAL SECURITY BENCHMARK REPORT
 **Evaluated by**: Hexora Omni-Audit Protocol v1.0.0  
-**Date**: 2026-10-27T13:33:55.721Z  
+**Date**: 2026-12-10T13:17:05.408Z  
 **Total Benchmark Vectors**: 100  
-**Execution Time**: 0.29s  
+**Execution Time**: 1.88s  
 
 ---
 
@@ -19,7 +19,7 @@ The benchmark arena rigorously evaluated **Hexora** against the most stringent a
 
 | Rank | Engine | Architecture | OWASP Score (TPR - FPR) | Recall (TPR) | FPR (False Alarms) | F1-Score | PoC Executable Rate | Auto-Patch Rate | Avg Speed |
 | :---: | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| 🥇 | **Hexora** | **Hybrid AST + Dual-Agent + Threat KB** | **100%** | **100%** | **0%** | **100%** | **100.0%** | **98.2%** | **0.29s** |
+| 🥇 | **Hexora** | **Hybrid AST + Dual-Agent + Threat KB** | **100%** | **100%** | **0%** | **100%** | **100.0%** | **98.2%** | **1.88s** |
 | 🥈 | **Semgrep Pro** | Static AST + Dataflow Taint | 55.4% | 79.2% | 23.8% | 77.1% | 0.0% | 25.0% | 14.5s |
 | 🥉 | **Legacy Web3 AST Analyzers** | EVM CFG & Symbolic Execution | 48.6% | 74.0% | 25.4% | 74.2% | 10.0% | 5.0% | 38.0s |
 | 4 | **Snyk Code** | ML BigCode Graph + Static Engine | 47.1% | 75.3% | 28.2% | 73.4% | 15.0% | 40.0% | 22.0s |

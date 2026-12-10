@@ -4,7 +4,7 @@ import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { CallToolRequestSchema, ListToolsRequestSchema, } from '@modelcontextprotocol/sdk/types.js';
+import { CallToolRequestSchema, GetPromptRequestSchema, ListPromptsRequestSchema, ListToolsRequestSchema, } from '@modelcontextprotocol/sdk/types.js';
 import { SastScanner } from '../analyzers/sastScanner.js';
 import { AdversarialVerifier } from '../core/adversarialVerifier.js';
 import { ReportGenerator } from '../core/reportGenerator.js';
@@ -13,6 +13,17 @@ import { ReportIngester } from '../intelligence/reportIngester.js';
 import { PatchEngine } from '../core/patchEngine.js';
 import { VulnerabilityExplainer } from '../core/vulnerabilityExplainer.js';
 import { SkillExporter } from '../core/skillExporter.js';
+import { scanDirectoryForSecrets } from '../analyzers/secretScanner.js';
+import { scanDirectoryForIac } from '../analyzers/iacScanner.js';
+import { scanGitDiff } from '../analyzers/gitDiffScanner.js';
+import { auditLiveHttpHeaders, probeExposedPaths } from '../analyzers/liveWebScanner.js';
+import { checkOsvLive } from '../analyzers/osvScanner.js';
+import { generateHardeningTemplates, writeSarifToDisk } from '../core/sarifExporter.js';
+import { getMatrixStats, searchMassiveKnowledge } from '../intelligence/massiveKnowledgeMatrix.js';
+import { mapAttackSurface } from '../analyzers/attackSurfaceMapper.js';
+import { analyzeAstTaintInCode, scanDirectoryAstTaint } from '../analyzers/astTaintAnalyzer.js';
+import { scanGitHistoryForSecrets } from '../analyzers/gitHistoryScanner.js';
+import { scanCrossFileTaint } from '../analyzers/crossFileTaintAnalyzer.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const auditRoot = path.resolve(__dirname, '../../');
@@ -20,10 +31,11 @@ const auditBin = path.join(auditRoot, 'bin', 'hexora.js');
 export async function startMcpServer() {
     const server = new Server({
         name: 'hexora-mcp',
-        version: '1.1.0',
+        version: '2.0.0',
     }, {
         capabilities: {
             tools: {},
+            prompts: {},
         },
     });
     const kb = ThreatKnowledgeBase.getInstance();
@@ -291,7 +303,197 @@ export async function startMcpServer() {
                         required: ['platform'],
                     },
                 },
+                {
+                    name: 'audit_git_diff',
+                    description: 'Fast pre-commit security gate scanning only git diff changed/staged files with SAST, Adversarial Verification, and Secret Entropy.',
+                    inputSchema: {
+                        type: 'object',
+                        properties: {
+                            targetPath: { type: 'string', description: 'Repository path (defaults to ".")' },
+                            mode: { type: 'string', enum: ['working', 'staged', 'head'], description: 'Git diff mode (defaults to "working")' },
+                        },
+                    },
+                },
+                {
+                    name: 'audit_scan_secrets',
+                    description: 'Dedicated high-entropy & signature secret scanner for AWS, GitHub, OpenAI, Stripe, Private Keys, and DB URIs.',
+                    inputSchema: {
+                        type: 'object',
+                        properties: {
+                            targetPath: { type: 'string', description: 'Directory to scan (defaults to ".")' },
+                        },
+                    },
+                },
+                {
+                    name: 'audit_scan_iac',
+                    description: 'Scan Dockerfiles, GitHub Actions workflows, and Kubernetes manifests for privilege escalation, root users, and script injection.',
+                    inputSchema: {
+                        type: 'object',
+                        properties: {
+                            targetPath: { type: 'string', description: 'Directory to scan (defaults to ".")' },
+                        },
+                    },
+                },
+                {
+                    name: 'audit_live_http_headers',
+                    description: 'Non-destructive live HTTP security posture audit (CSP, HSTS, CORS, X-Frame-Options, Referrer-Policy, Cookie flags).',
+                    inputSchema: {
+                        type: 'object',
+                        properties: {
+                            url: { type: 'string', description: 'Live HTTPS URL to inspect' },
+                        },
+                        required: ['url'],
+                    },
+                },
+                {
+                    name: 'audit_probe_exposed_paths',
+                    description: 'Non-destructive check for accidentally exposed /.env, /.git/HEAD, /swagger.json, /actuator/env, and /.well-known/security.txt.',
+                    inputSchema: {
+                        type: 'object',
+                        properties: {
+                            baseUrl: { type: 'string', description: 'Base URL (e.g. https://example.com)' },
+                        },
+                        required: ['baseUrl'],
+                    },
+                },
+                {
+                    name: 'audit_check_osv_live',
+                    description: 'Query live OSV.dev vulnerability database for exact package.json or requirements.txt dependency versions.',
+                    inputSchema: {
+                        type: 'object',
+                        properties: {
+                            targetPath: { type: 'string', description: 'Directory containing package.json or requirements.txt' },
+                        },
+                    },
+                },
+                {
+                    name: 'audit_export_sarif',
+                    description: 'Run Hexora scan and export a SARIF 2.1.0 report for GitHub Code Scanning & CI/CD.',
+                    inputSchema: {
+                        type: 'object',
+                        properties: {
+                            targetPath: { type: 'string', description: 'Directory to scan (defaults to ".")' },
+                            outputFile: { type: 'string', description: 'Relative output path (defaults to ".hexora-results/hexora.sarif")' },
+                        },
+                    },
+                },
+                {
+                    name: 'audit_generate_security_policy',
+                    description: 'Generate hardened SECURITY.md, Cloudflare _headers, and GitHub Actions security workflow templates.',
+                    inputSchema: {
+                        type: 'object',
+                        properties: {
+                            projectName: { type: 'string', description: 'Project name' },
+                        },
+                    },
+                },
+                {
+                    name: 'audit_search_taxonomy',
+                    description: 'Query Hexora 10,000+ indexed defensive security skills, detection signals, CWE/MITRE mappings, and remediation patterns across 10 domains & 20 stacks.',
+                    inputSchema: {
+                        type: 'object',
+                        properties: {
+                            query: { type: 'string', description: 'Keyword, CWE, or mechanism (e.g. "JWT", "reentrancy", "SSRF", "CWE-89")' },
+                            domain: { type: 'string', description: 'Optional domain filter (Injection, Access Control, Web3, AI, Cloud, etc.)' },
+                            stack: { type: 'string', description: 'Optional stack filter (Next.js, Solidity, Solana, Kubernetes, etc.)' },
+                            limit: { type: 'number', description: 'Max results (default 25, max 100)' },
+                        },
+                    },
+                },
+                {
+                    name: 'audit_get_matrix_stats',
+                    description: 'Return statistics on all 10,000+ indexed defensive security skills, domains, and supported stacks in Hexora.',
+                    inputSchema: {
+                        type: 'object',
+                        properties: {},
+                    },
+                },
+                {
+                    name: 'audit_map_attack_surface',
+                    description: 'Map API routes, auth boundaries, exec/SQL/SSRF/file/Web3/LLM sinks across a codebase into a prioritized threat model.',
+                    inputSchema: {
+                        type: 'object',
+                        properties: {
+                            targetPath: { type: 'string', description: 'Directory to map (defaults to ".")' },
+                        },
+                    },
+                },
+                {
+                    name: 'audit_ast_taint_scan',
+                    description: 'TypeScript/JS Compiler AST Dataflow Taint Analysis (Source -> Sanitizer -> Sink) catching multi-line SQLi, CMDi, SSRF, Path Traversal, Open Redirect, and XSS with zero regex false positives.',
+                    inputSchema: {
+                        type: 'object',
+                        properties: {
+                            targetPath: { type: 'string', description: 'Directory to scan (defaults to ".")' },
+                            code: { type: 'string', description: 'Optional raw TS/JS snippet to taint-analyze in memory' },
+                            filePath: { type: 'string', description: 'Optional filename for snippet mode (e.g. "route.ts")' },
+                        },
+                    },
+                },
+                {
+                    name: 'audit_scan_git_history',
+                    description: 'Scan recent git commit diffs for historical leaked secrets/keys that were committed and later deleted.',
+                    inputSchema: {
+                        type: 'object',
+                        properties: {
+                            targetPath: { type: 'string', description: 'Git repository path (defaults to ".")' },
+                            maxCommits: { type: 'number', description: 'Number of commits to inspect (default 25, max 100)' },
+                        },
+                    },
+                },
+                {
+                    name: 'audit_deep_repo_audit',
+                    description: 'All-in-one ultimate security suite: runs Cross-File Taint + AST Taint + SAST + Adversarial Verification + Secrets + IaC + Attack Surface + SARIF Export in one pass.',
+                    inputSchema: {
+                        type: 'object',
+                        properties: {
+                            targetPath: { type: 'string', description: 'Repository path (defaults to ".")' },
+                        },
+                    },
+                },
+                {
+                    name: 'audit_cross_file_taint',
+                    description: 'Inter-procedural Cross-File AST Taint Tracking (ts.createProgram + TypeChecker): traces untrusted req.query/body/params across imports and multiple files (e.g. route.ts -> service.ts -> repo.ts) into SQLi/CMDi/SSRF/Path Traversal sinks.',
+                    inputSchema: {
+                        type: 'object',
+                        properties: {
+                            targetPath: { type: 'string', description: 'TypeScript/JavaScript project root directory (defaults to ".")' },
+                        },
+                    },
+                },
             ],
+        };
+    });
+    server.setRequestHandler(ListPromptsRequestSchema, async () => ({
+        prompts: [
+            {
+                name: 'pre-commit-security-gate',
+                description: 'Fast pre-commit security gate on git diff + secrets + IaC.',
+                arguments: [{ name: 'targetPath', description: 'Repo path', required: false }],
+            },
+            {
+                name: 'full-appsec-and-iac-audit',
+                description: 'Full SAST + Secrets + IaC + Live OSV + SARIF export pipeline.',
+                arguments: [{ name: 'targetPath', description: 'Repo path', required: false }],
+            },
+            {
+                name: 'live-web-hardening-audit',
+                description: 'Audit live website HTTP security headers and exposed sensitive paths.',
+                arguments: [{ name: 'url', description: 'Target HTTPS URL', required: true }],
+            },
+        ],
+    }));
+    server.setRequestHandler(GetPromptRequestSchema, async (request) => {
+        const { name, arguments: args } = request.params;
+        const target = args?.targetPath || '.';
+        const url = args?.url || 'https://example.com';
+        const text = name === 'pre-commit-security-gate'
+            ? `Run audit_git_diff on "${target}" (working + staged), then audit_scan_secrets and audit_scan_iac. If any CRITICAL/HIGH findings appear, propose exact apply_fix patches.`
+            : name === 'live-web-hardening-audit'
+                ? `Run audit_live_http_headers on "${url}" and audit_probe_exposed_paths on "${url}". Output prioritized remediations and hardened header configs using audit_generate_security_policy.`
+                : `Run audit_scan_directory, audit_scan_secrets, audit_scan_iac, audit_check_osv_live, and audit_export_sarif on "${target}". Summarize all CONFIRMED CRITICAL/HIGH findings.`;
+        return {
+            messages: [{ role: 'user', content: { type: 'text', text } }],
         };
     });
     server.setRequestHandler(CallToolRequestSchema, async (request) => {
@@ -684,6 +886,148 @@ export async function startMcpServer() {
                     },
                 ],
             };
+        }
+        if (name === 'audit_git_diff') {
+            const targetPath = args?.targetPath || '.';
+            const mode = (args?.mode || 'working');
+            const result = scanGitDiff(targetPath, mode);
+            return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+        }
+        if (name === 'audit_scan_secrets') {
+            const targetPath = args?.targetPath || '.';
+            const result = scanDirectoryForSecrets(targetPath);
+            return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+        }
+        if (name === 'audit_scan_iac') {
+            const targetPath = args?.targetPath || '.';
+            const result = scanDirectoryForIac(targetPath);
+            return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+        }
+        if (name === 'audit_live_http_headers') {
+            const url = args?.url;
+            const result = await auditLiveHttpHeaders(url);
+            return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+        }
+        if (name === 'audit_probe_exposed_paths') {
+            const baseUrl = args?.baseUrl;
+            const result = await probeExposedPaths(baseUrl);
+            return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+        }
+        if (name === 'audit_check_osv_live') {
+            const targetPath = args?.targetPath || '.';
+            const result = await checkOsvLive(targetPath);
+            return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+        }
+        if (name === 'audit_export_sarif') {
+            const targetPath = args?.targetPath || '.';
+            const outputFile = args?.outputFile || '.hexora-results/hexora.sarif';
+            const resolvedTarget = path.resolve(targetPath);
+            const scanner = new SastScanner();
+            const verifier = new AdversarialVerifier();
+            const { findings } = await scanner.scan(resolvedTarget);
+            const verified = findings.map((f) => verifier.verifyFinding(f));
+            const sarifPath = writeSarifToDisk(verified, resolvedTarget, outputFile);
+            return {
+                content: [
+                    {
+                        type: 'text',
+                        text: JSON.stringify({
+                            status: 'SARIF_EXPORTED',
+                            sarifPath,
+                            confirmedFindings: verified.filter((f) => f.status === 'CONFIRMED').length,
+                        }, null, 2),
+                    },
+                ],
+            };
+        }
+        if (name === 'audit_generate_security_policy') {
+            const projectName = args?.projectName || 'Project';
+            const templates = generateHardeningTemplates(projectName);
+            return { content: [{ type: 'text', text: JSON.stringify(templates, null, 2) }] };
+        }
+        if (name === 'audit_search_taxonomy') {
+            const query = args?.query || '';
+            const domain = args?.domain;
+            const stack = args?.stack;
+            const limit = args?.limit || 25;
+            const res = searchMassiveKnowledge(query, domain, stack, limit);
+            return { content: [{ type: 'text', text: JSON.stringify(res, null, 2) }] };
+        }
+        if (name === 'audit_get_matrix_stats') {
+            const stats = getMatrixStats();
+            return { content: [{ type: 'text', text: JSON.stringify(stats, null, 2) }] };
+        }
+        if (name === 'audit_map_attack_surface') {
+            const targetPath = args?.targetPath || '.';
+            const res = mapAttackSurface(targetPath);
+            return { content: [{ type: 'text', text: JSON.stringify(res, null, 2) }] };
+        }
+        if (name === 'audit_ast_taint_scan') {
+            const code = args?.code;
+            if (typeof code === 'string') {
+                const filePath = args?.filePath || 'snippet.ts';
+                const findings = analyzeAstTaintInCode(filePath, code);
+                return { content: [{ type: 'text', text: JSON.stringify({ filePath, findingsCount: findings.length, findings }, null, 2) }] };
+            }
+            const targetPath = args?.targetPath || '.';
+            const res = scanDirectoryAstTaint(targetPath);
+            return { content: [{ type: 'text', text: JSON.stringify(res, null, 2) }] };
+        }
+        if (name === 'audit_scan_git_history') {
+            const targetPath = args?.targetPath || '.';
+            const maxCommits = args?.maxCommits || 25;
+            const res = scanGitHistoryForSecrets(targetPath, maxCommits);
+            return { content: [{ type: 'text', text: JSON.stringify(res, null, 2) }] };
+        }
+        if (name === 'audit_deep_repo_audit') {
+            const targetPath = args?.targetPath || '.';
+            const resolvedTarget = path.resolve(targetPath);
+            const scanner = new SastScanner();
+            const verifier = new AdversarialVerifier();
+            const { findings } = await scanner.scan(resolvedTarget);
+            const verified = findings.map((f) => verifier.verifyFinding(f));
+            const confirmedSast = verified.filter((f) => f.status === 'CONFIRMED');
+            const astTaint = scanDirectoryAstTaint(resolvedTarget);
+            const crossFileTaint = scanCrossFileTaint(resolvedTarget);
+            const secrets = scanDirectoryForSecrets(resolvedTarget);
+            const iac = scanDirectoryForIac(resolvedTarget);
+            const surface = mapAttackSurface(resolvedTarget);
+            const sarifPath = writeSarifToDisk(verified, resolvedTarget, '.hexora-results/hexora.sarif');
+            return {
+                content: [
+                    {
+                        type: 'text',
+                        text: JSON.stringify({
+                            targetDir: resolvedTarget,
+                            summary: {
+                                confirmedSastCount: confirmedSast.length,
+                                astTaintCount: astTaint.findingsCount,
+                                crossFileTaintCount: crossFileTaint.crossFileFindingsCount,
+                                secretLeaksCount: secrets.findings.length,
+                                iacIssuesCount: iac.findings.length,
+                                attackSurfaceSummary: surface.summary,
+                                sarifPath,
+                            },
+                            crossFileTaintFindings: crossFileTaint.findings.slice(0, 25),
+                            astTaintFindings: astTaint.findings.slice(0, 25),
+                            secretFindings: secrets.findings.slice(0, 25),
+                            iacFindings: iac.findings.slice(0, 25),
+                            topConfirmedSast: confirmedSast.slice(0, 25).map((f) => ({
+                                ruleId: f.ruleId,
+                                severity: f.severity,
+                                title: f.title,
+                                filePath: f.location.filePath,
+                                line: f.location.lineStart,
+                            })),
+                        }, null, 2),
+                    },
+                ],
+            };
+        }
+        if (name === 'audit_cross_file_taint') {
+            const targetPath = args?.targetPath || '.';
+            const res = scanCrossFileTaint(targetPath);
+            return { content: [{ type: 'text', text: JSON.stringify(res, null, 2) }] };
         }
         throw new Error(`Unknown tool: ${name}`);
     });
