@@ -12,6 +12,8 @@ export interface OsvVulnResult {
   }>;
 }
 
+type OsvEcosystem = 'npm' | 'PyPI' | 'Packagist' | 'Go';
+
 export async function checkOsvLive(targetDir = '.'): Promise<{
   manifestChecked: string | null;
   packagesQueried: number;
@@ -21,8 +23,11 @@ export async function checkOsvLive(targetDir = '.'): Promise<{
   const root = path.resolve(targetDir);
   const pkgPath = path.join(root, 'package.json');
   const reqPath = path.join(root, 'requirements.txt');
+  const composerLockPath = path.join(root, 'composer.lock');
+  const composerJsonPath = path.join(root, 'composer.json');
+  const goModPath = path.join(root, 'go.mod');
 
-  const queries: Array<{ pkg: string; version: string; ecosystem: 'npm' | 'PyPI' }> = [];
+  const queries: Array<{ pkg: string; version: string; ecosystem: OsvEcosystem }> = [];
   let manifestChecked: string | null = null;
 
   if (fs.existsSync(pkgPath)) {
@@ -38,12 +43,47 @@ export async function checkOsvLive(targetDir = '.'): Promise<{
         queries.push({ pkg: name, version: cleanVer, ecosystem: 'npm' });
       }
     }
+  } else if (fs.existsSync(composerLockPath)) {
+    manifestChecked = 'composer.lock';
+    const lock = JSON.parse(fs.readFileSync(composerLockPath, 'utf8')) as {
+      packages?: Array<{ name?: string; version?: string }>;
+      'packages-dev'?: Array<{ name?: string; version?: string }>;
+    };
+    const allPkgs = [...(lock.packages || []), ...(lock['packages-dev'] || [])];
+    for (const p of allPkgs) {
+      if (!p.name || !p.version) continue;
+      const cleanVer = p.version.replace(/^v/i, '').trim();
+      if (/^\d+\.\d+/.test(cleanVer)) {
+        queries.push({ pkg: p.name, version: cleanVer, ecosystem: 'Packagist' });
+      }
+    }
+  } else if (fs.existsSync(composerJsonPath)) {
+    manifestChecked = 'composer.json';
+    const cj = JSON.parse(fs.readFileSync(composerJsonPath, 'utf8')) as {
+      require?: Record<string, string>;
+      'require-dev'?: Record<string, string>;
+    };
+    const allDeps = { ...(cj.require || {}), ...(cj['require-dev'] || {}) };
+    for (const [name, rawVer] of Object.entries(allDeps)) {
+      if (name === 'php' || name.startsWith('ext-')) continue;
+      const cleanVer = rawVer.replace(/^[\^~>=<v\s]+/i, '').split(/[,\s|]+/)[0];
+      if (/^\d+\.\d+/.test(cleanVer)) {
+        queries.push({ pkg: name, version: cleanVer, ecosystem: 'Packagist' });
+      }
+    }
   } else if (fs.existsSync(reqPath)) {
     manifestChecked = 'requirements.txt';
     const lines = fs.readFileSync(reqPath, 'utf8').split(/\r?\n/);
     for (const line of lines) {
       const m = line.trim().match(/^([A-Za-z0-9_.-]+)==([0-9A-Za-z.-]+)/);
       if (m) queries.push({ pkg: m[1], version: m[2], ecosystem: 'PyPI' });
+    }
+  } else if (fs.existsSync(goModPath)) {
+    manifestChecked = 'go.mod';
+    const lines = fs.readFileSync(goModPath, 'utf8').split(/\r?\n/);
+    for (const line of lines) {
+      const m = line.trim().match(/^([a-zA-Z0-9._\-/]+)\s+v([0-9]+\.[0-9]+\.[0-9]+[0-9A-Za-z.-]*)/);
+      if (m) queries.push({ pkg: m[1], version: m[2], ecosystem: 'Go' });
     }
   }
 
